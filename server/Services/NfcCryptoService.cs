@@ -1,108 +1,120 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using OpenShareBridge.Models;
 
-namespace server.DTOs
+namespace OpenShareBridge.Services;
+
+/// <summary>
+/// Симметричная крипто-обёртка: AES-256-GCM шифрование + HMAC-SHA256 подпись.
+/// </summary>
+public sealed class NfcCryptoService
 {
-    public sealed record EncryptedNfcEnvelope(
-        long Timestamp,
-        string Iv,
-        string Ciphertext
-    );
+    private const int GcmNonceSizeBytes = 12;
+    private const int GcmTagSizeBytes = 16;
+    private const long MaxClockSkewMs = 30_000; // 30 секунд — окно защиты от replay
 
-    public sealed record DecryptedNfcPayload(
-        string TagUid,
-        string Clipboard,
-        long Timestamp
-    );
+    private readonly byte[] _aesKey;
+    private readonly byte[] _hmacKey;
 
-    public sealed class NfcCryptoService
+    public NfcCryptoService(string aesKeyBase64, string hmacKeyBase64)
     {
-        private const int GcmNonceSizeBytes = 12;
-        private const int GcmTagSizeBytes = 16;
-        private const long MaxClockSkewMs = 30_000;
+        _aesKey = Convert.FromBase64String(aesKeyBase64);
+        _hmacKey = Convert.FromBase64String(hmacKeyBase64);
 
-        private readonly byte[] _aesKey;
-        private readonly byte[] _hmacKey;
+        if (_aesKey.Length != 32)
+            throw new ArgumentException("AES-256 key must be exactly 32 bytes.", nameof(aesKeyBase64));
+        if (_hmacKey.Length == 0)
+            throw new ArgumentException("HMAC key must not be empty.", nameof(hmacKeyBase64));
+    }
 
-        public NfcCryptoService(string aesKeyBase64, string hmacKeyBase64)
+    /// <summary>
+    /// Проверяет HMAC, расшифровывает AES-GCM, проверяет timestamp.
+    /// </summary>
+    public DecryptedNfcPayload DecryptAndVerify(EncryptedNfcEnvelope envelope, string signatureBase64)
+    {
+        if (string.IsNullOrWhiteSpace(signatureBase64))
+            throw new CryptographicException("Missing HMAC signature header.");
+
+        // ── Проверка timestamp (anti-replay) ──
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (Math.Abs(nowMs - envelope.Timestamp) > MaxClockSkewMs)
+            throw new CryptographicException("Timestamp outside allowed skew window.");
+
+        // ── Проверка HMAC-SHA256 ──
+        string signingData = $"{envelope.Timestamp}.{envelope.Iv}.{envelope.Ciphertext}";
+        byte[] signingBytes = Encoding.UTF8.GetBytes(signingData);
+        byte[] expectedHmac = HMACSHA256.HashData(_hmacKey, signingBytes);
+
+        byte[] providedHmac;
+        try
         {
-            _aesKey = Convert.FromBase64String(aesKeyBase64);
-            _hmacKey = Convert.FromBase64String(hmacKeyBase64);
-
-            if (_aesKey.Length != 32)
-            {
-                throw new ArgumentException("AES-256 key must be exactly 32 bytes.", nameof(aesKeyBase64));
-            }
-
-            if (_hmacKey.Length == 0)
-            {
-                throw new ArgumentException("HMAC key must not be empty.", nameof(hmacKeyBase64));
-            }
+            providedHmac = Convert.FromBase64String(signatureBase64);
+        }
+        catch (FormatException ex)
+        {
+            throw new CryptographicException("Invalid Base64 in HMAC signature.", ex);
         }
 
-        public DecryptedNfcPayload DecryptAndVerify(EncryptedNfcEnvelope envelope, string signatureBase64)
-        {
-            if (string.IsNullOrWhiteSpace(signatureBase64))
-            {
-                throw new CryptographicException("Missing HMAC signature header.");
-            }
+        if (!CryptographicOperations.FixedTimeEquals(expectedHmac, providedHmac))
+            throw new CryptographicException("Invalid HMAC-SHA256 signature.");
 
-            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (Math.Abs(nowMs - envelope.Timestamp) > MaxClockSkewMs)
-            {
-                throw new CryptographicException("Timestamp outside allowed skew window.");
-            }
+        // ── AES-256-GCM расшифровка ──
+        byte[] nonce = Convert.FromBase64String(envelope.Iv);
+        byte[] cipherAndTag = Convert.FromBase64String(envelope.Ciphertext);
 
-            string signingData = $"{envelope.Timestamp}.{envelope.Iv}.{envelope.Ciphertext}";
-            byte[] signingBytes = Encoding.UTF8.GetBytes(signingData);
-            byte[] expectedHmac = HMACSHA256.HashData(_hmacKey, signingBytes);
+        if (nonce.Length != GcmNonceSizeBytes)
+            throw new CryptographicException("Invalid GCM nonce length.");
+        if (cipherAndTag.Length < GcmTagSizeBytes)
+            throw new CryptographicException("Ciphertext is shorter than GCM tag.");
 
-            byte[] providedHmac;
-            try
-            {
-                providedHmac = Convert.FromBase64String(signatureBase64);
-            }
-            catch (FormatException ex)
-            {
-                throw new CryptographicException("Invalid Base64 in HMAC signature.", ex);
-            }
+        int cipherLength = cipherAndTag.Length - GcmTagSizeBytes;
+        ReadOnlySpan<byte> ciphertextSpan = cipherAndTag.AsSpan(0, cipherLength);
+        ReadOnlySpan<byte> tagSpan = cipherAndTag.AsSpan(cipherLength, GcmTagSizeBytes);
+        byte[] plaintextBytes = new byte[cipherLength];
 
-            if (!CryptographicOperations.FixedTimeEquals(expectedHmac, providedHmac))
-            {
-                throw new CryptographicException("Invalid HMAC-SHA256 signature.");
-            }
+        using var aesGcm = new AesGcm(_aesKey, GcmTagSizeBytes);
+        aesGcm.Decrypt(nonce, ciphertextSpan, tagSpan, plaintextBytes);
 
-            byte[] nonce = Convert.FromBase64String(envelope.Iv);
-            byte[] cipherAndTag = Convert.FromBase64String(envelope.Ciphertext);
+        string json = Encoding.UTF8.GetString(plaintextBytes);
+        CryptographicOperations.ZeroMemory(plaintextBytes);
 
-            if (nonce.Length != GcmNonceSizeBytes)
-            {
-                throw new CryptographicException("Invalid GCM nonce length.");
-            }
+        var payload = JsonSerializer.Deserialize<DecryptedNfcPayload>(
+            json,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+        );
 
-            if (cipherAndTag.Length < GcmTagSizeBytes)
-            {
-                throw new CryptographicException("Ciphertext is shorter than GCM tag.");
-            }
+        return payload ?? throw new CryptographicException("Failed to deserialize decrypted payload.");
+    }
 
-            int cipherLength = cipherAndTag.Length - GcmTagSizeBytes;
-            ReadOnlySpan<byte> ciphertextSpan = cipherAndTag.AsSpan(0, cipherLength);
-            ReadOnlySpan<byte> tagSpan = cipherAndTag.AsSpan(cipherLength, GcmTagSizeBytes);
-            byte[] plaintextBytes = new byte[cipherLength];
+    /// <summary>
+    /// Шифрует текст AES-256-GCM и возвращает конверт (для ответа клиенту).
+    /// </summary>
+    public (string IvBase64, string CiphertextBase64) Encrypt(string plaintext)
+    {
+        byte[] nonce = RandomNumberGenerator.GetBytes(GcmNonceSizeBytes);
+        byte[] plaintextBytes = Encoding.UTF8.GetBytes(plaintext);
+        byte[] ciphertext = new byte[plaintextBytes.Length];
+        byte[] tag = new byte[GcmTagSizeBytes];
 
-            using var aesGcm = new AesGcm(_aesKey, GcmTagSizeBytes);
-            aesGcm.Decrypt(nonce, ciphertextSpan, tagSpan, plaintextBytes);
+        using var aesGcm = new AesGcm(_aesKey, GcmTagSizeBytes);
+        aesGcm.Encrypt(nonce, plaintextBytes, ciphertext, tag);
 
-            string json = Encoding.UTF8.GetString(plaintextBytes);
-            CryptographicOperations.ZeroMemory(plaintextBytes);
+        // Склеиваем ciphertext + tag (как на Android)
+        byte[] cipherAndTag = new byte[ciphertext.Length + tag.Length];
+        ciphertext.CopyTo(cipherAndTag, 0);
+        tag.CopyTo(cipherAndTag, ciphertext.Length);
 
-            var payload = JsonSerializer.Deserialize<DecryptedNfcPayload>(
-                json,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
-            );
+        return (Convert.ToBase64String(nonce), Convert.ToBase64String(cipherAndTag));
+    }
 
-            return payload ?? throw new CryptographicException("Failed to deserialize decrypted payload.");
-        }
+    /// <summary>
+    /// Вычисляет HMAC-SHA256 подпись.
+    /// </summary>
+    public string ComputeHmac(string data)
+    {
+        byte[] dataBytes = Encoding.UTF8.GetBytes(data);
+        byte[] hmac = HMACSHA256.HashData(_hmacKey, dataBytes);
+        return Convert.ToBase64String(hmac);
     }
 }

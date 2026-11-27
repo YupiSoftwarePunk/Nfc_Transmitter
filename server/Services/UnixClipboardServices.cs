@@ -1,110 +1,165 @@
 ﻿using System.Diagnostics;
 using System.Text;
 
-namespace server.Services
+namespace OpenShareBridge.Services;
+
+// ── Linux ──
+public sealed class LinuxClipboardService : IClipboardService
 {
-    public sealed class LinuxClipboardService : IClipboardService
-    {
-        private static readonly (string FileName, string[] Arguments)[] Candidates =
-        [
-            ("wl-copy", []),
+    private static readonly (string FileName, string[] Arguments)[] WriteCandidates =
+    [
+        ("wl-copy", []),
         ("xclip", ["-selection", "clipboard"]),
         ("xsel", ["-b"])
-        ];
+    ];
 
-        public async Task SetTextAsync(string text, CancellationToken cancellationToken = default)
+    private static readonly (string FileName, string[] Arguments)[] ReadCandidates =
+    [
+        ("wl-paste", []),
+        ("xclip", ["-selection", "clipboard", "-o"]),
+        ("xsel", ["-b", "-o"])
+    ];
+
+    public async Task SetTextAsync(string text, CancellationToken ct = default)
+    {
+        text ??= string.Empty;
+        Exception? lastError = null;
+
+        foreach (var (fileName, args) in WriteCandidates)
         {
-            text ??= string.Empty;
-            Exception? lastError = null;
-
-            foreach (var (fileName, args) in Candidates)
+            ct.ThrowIfCancellationRequested();
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    await RunClipboardUtilityAsync(fileName, args, text, cancellationToken);
-                    return;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    lastError = ex;
-                }
+                await RunWithStdinAsync(fileName, args, text, ct);
+                return;
             }
-
-            throw new InvalidOperationException(
-                "No supported Linux clipboard utility found (wl-copy, xclip, or xsel).",
-                lastError
-            );
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                lastError = ex;
+            }
         }
 
-        private static async Task RunClipboardUtilityAsync(
-            string fileName,
-            string[] args,
-            string text,
-            CancellationToken cancellationToken)
+        throw new InvalidOperationException(
+            "No supported Linux clipboard utility found (wl-copy, xclip, or xsel).", lastError);
+    }
+
+    public async Task<string> GetTextAsync(CancellationToken ct = default)
+    {
+        Exception? lastError = null;
+
+        foreach (var (fileName, args) in ReadCandidates)
         {
-            var psi = new ProcessStartInfo
+            ct.ThrowIfCancellationRequested();
+            try
             {
-                FileName = fileName,
-                RedirectStandardInput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            foreach (string arg in args)
-            {
-                psi.ArgumentList.Add(arg);
+                return await RunReadAsync(fileName, args, ct);
             }
-
-            using var process = Process.Start(psi)
-                ?? throw new InvalidOperationException($"Failed to start {fileName}.");
-
-            byte[] utf8Bytes = Encoding.UTF8.GetBytes(text);
-            await process.StandardInput.BaseStream.WriteAsync(utf8Bytes, cancellationToken);
-            await process.StandardInput.BaseStream.FlushAsync(cancellationToken);
-            process.StandardInput.Close();
-
-            await process.WaitForExitAsync(cancellationToken);
-
-            if (process.ExitCode != 0)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                string stderr = await process.StandardError.ReadToEndAsync(cancellationToken);
-                throw new InvalidOperationException($"{fileName} exited with code {process.ExitCode}: {stderr}");
+                lastError = ex;
             }
+        }
+
+        throw new InvalidOperationException(
+            "No supported Linux clipboard utility found (wl-paste, xclip, or xsel).", lastError);
+    }
+
+    private static async Task RunWithStdinAsync(string fileName, string[] args, string text, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            RedirectStandardInput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (string arg in args) psi.ArgumentList.Add(arg);
+
+        using var process = Process.Start(psi)
+            ?? throw new InvalidOperationException($"Failed to start {fileName}.");
+
+        byte[] utf8 = Encoding.UTF8.GetBytes(text);
+        await process.StandardInput.BaseStream.WriteAsync(utf8, ct);
+        await process.StandardInput.BaseStream.FlushAsync(ct);
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(ct);
+
+        if (process.ExitCode != 0)
+        {
+            string stderr = await process.StandardError.ReadToEndAsync(ct);
+            throw new InvalidOperationException($"{fileName} exited with code {process.ExitCode}: {stderr}");
         }
     }
 
-    public sealed class MacClipboardService : IClipboardService
+    private static async Task<string> RunReadAsync(string fileName, string[] args, CancellationToken ct)
     {
-        public async Task SetTextAsync(string text, CancellationToken cancellationToken = default)
+        var psi = new ProcessStartInfo
         {
-            text ??= string.Empty;
+            FileName = fileName,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (string arg in args) psi.ArgumentList.Add(arg);
 
-            var psi = new ProcessStartInfo
-            {
-                FileName = "/usr/bin/pbcopy",
-                RedirectStandardInput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+        using var process = Process.Start(psi)
+            ?? throw new InvalidOperationException($"Failed to start {fileName}.");
 
-            using var process = Process.Start(psi)
-                ?? throw new InvalidOperationException("Failed to start pbcopy.");
+        string output = await process.StandardOutput.ReadToEndAsync(ct);
+        await process.WaitForExitAsync(ct);
+        return output;
+    }
+}
 
-            byte[] utf8Bytes = Encoding.UTF8.GetBytes(text);
-            await process.StandardInput.BaseStream.WriteAsync(utf8Bytes, cancellationToken);
-            await process.StandardInput.BaseStream.FlushAsync(cancellationToken);
-            process.StandardInput.Close();
+// ── macOS ──
+public sealed class MacClipboardService : IClipboardService
+{
+    public async Task SetTextAsync(string text, CancellationToken ct = default)
+    {
+        text ??= string.Empty;
+        var psi = new ProcessStartInfo
+        {
+            FileName = "/usr/bin/pbcopy",
+            RedirectStandardInput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
 
-            await process.WaitForExitAsync(cancellationToken);
+        using var process = Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start pbcopy.");
 
-            if (process.ExitCode != 0)
-            {
-                string stderr = await process.StandardError.ReadToEndAsync(cancellationToken);
-                throw new InvalidOperationException($"pbcopy exited with code {process.ExitCode}: {stderr}");
-            }
+        byte[] utf8 = Encoding.UTF8.GetBytes(text);
+        await process.StandardInput.BaseStream.WriteAsync(utf8, ct);
+        await process.StandardInput.BaseStream.FlushAsync(ct);
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(ct);
+
+        if (process.ExitCode != 0)
+        {
+            string stderr = await process.StandardError.ReadToEndAsync(ct);
+            throw new InvalidOperationException($"pbcopy exited with code {process.ExitCode}: {stderr}");
         }
+    }
+
+    public async Task<string> GetTextAsync(CancellationToken ct = default)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "/usr/bin/pbpaste",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        using var process = Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start pbpaste.");
+
+        string output = await process.StandardOutput.ReadToEndAsync(ct);
+        await process.WaitForExitAsync(ct);
+        return output;
     }
 }

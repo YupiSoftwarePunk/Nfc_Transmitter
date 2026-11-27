@@ -1,6 +1,32 @@
-@server_HostAddress = http://localhost:5182
+@host = https://localhost:5000
 
-GET {{server_HostAddress}}/weatherforecast/
+### Health check
+GET {{host}}/api/health
 Accept: application/json
 
-###
+### Initiate pairing (JSON)
+GET {{host}}/api/pairing/init
+Accept: application/json
+
+### Get QR code image
+GET {{host}}/api/pairing/qr
+Accept: image/png
+
+### Get clipboard from PC
+GET {{host}}/api/clipboard
+Accept: application/json
+
+### List paired devices
+GET {{host}}/api/devices
+Accept: application/json
+
+### NFC sync (encrypted) — requires valid keys and signature
+POST {{host}}/api/nfc/sync
+Content-Type: application/json
+X-Signature-Hmac-Sha256: <base64-hmac>
+
+{
+  "timestamp": 0,
+  "iv": "<base64-iv>",
+  "ciphertext": "<base64-ciphertext>"
+}

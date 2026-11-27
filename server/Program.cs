@@ -1,57 +1,176 @@
+п»їusing System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Mvc;
-using OpenShare.Desktop.Infrastructure.Clipboard;
-using OpenShare.Desktop.Infrastructure.Crypto;
-using server.DTOs;
-using server.Services;
-using System.Security.Cryptography;
-using static System.Runtime.InteropServices.JavaScript.JSType;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using OpenShareBridge.Models;
+using OpenShareBridge.Services;
 
-namespace server
+namespace OpenShareBridge;
+
+public class Program
 {
-    public class Program
+    public static void Main(string[] args)
     {
-        public static void Main(string[] args)
+        string configDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "OpenShareBridge");
+        Directory.CreateDirectory(configDir);
+
+        var certificate = CertificateService.GetOrCreateCertificate(configDir);
+        Console.WriteLine($"[OpenShare] Certificate thumbprint: {certificate.Thumbprint}");
+
+        var configService = new ConfigService(configDir);
+        int port = configService.Config.Port;
+
+        var builder = WebApplication.CreateBuilder(args);
+
+        builder.Host.UseWindowsService(options =>
         {
-            var builder = WebApplication.CreateBuilder(args);
+            options.ServiceName = "OpenShareBridge";
+        });
 
-            // Ключи лучше брать из конфигурации/защищённого хранилища после сопряжения
-            const string aesKeyB64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
-            const string hmacKeyB64 = "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=";
-
-            builder.Services.AddSingleton(_ => new NfcCryptoService(aesKeyB64, hmacKeyB64));
-            builder.Services.AddSingleton<IClipboardService>(_ => ClipboardServiceFactory.Create());
-
-            // В обработчике после расшифровки:
-            
-
-            var app = builder.Build();
-
-            app.MapPost("/api/nfc/sync", async (
-                [FromBody] EncryptedNfcEnvelope envelope,
-                [FromHeader(Name = "X-Signature-Hmac-Sha256")] string? signature,
-                NfcCryptoService crypto) =>
+        builder.WebHost.ConfigureKestrel(kestrel =>
+        {
+            kestrel.ListenAnyIP(port, listenOptions =>
             {
-                try
-                {
-                    DecryptedNfcPayload data = crypto.DecryptAndVerify(envelope, signature ?? string.Empty);
-
-                    // Здесь передаём data.Clipboard в кроссплатформенный сервис буфера обмена
-                    Console.WriteLine($"Tag: {data.TagUid} | Clipboard length: {data.Clipboard.Length}");
-                    await clipboard.SetTextAsync(data.Clipboard, ct);
-
-                    return Results.Ok(new { status = "ok" });
-                }
-                catch (CryptographicException ex)
-                {
-                    return Results.Unauthorized();
-                }
-                catch (Exception)
-                {
-                    return Results.BadRequest(new { error = "Invalid payload" });
-                }
+                listenOptions.UseHttps(certificate);
+                listenOptions.Protocols = HttpProtocols.Http1AndHttp2;
             });
+        });
 
-            app.Run("https://0.0.0.0:5000");
-        }
+        builder.Services.AddSingleton(configService);
+        builder.Services.AddSingleton<IClipboardService>(_ => ClipboardServiceFactory.Create());
+        builder.Services.AddSingleton<PairingService>();
+
+        builder.Logging.ClearProviders();
+        builder.Logging.AddConsole();
+
+        var app = builder.Build();
+
+        var logger = app.Services.GetRequiredService<ILogger<Program>>();
+        string localIp = CertificateService.GetPrimaryLocalIp();
+        logger.LogInformation("OpenShareBridge starting on https://{Ip}:{Port}", localIp, port);
+
+        // 1. HEALTH CHECK
+        app.MapGet("/api/health", () => Results.Ok(new
+        {
+            status = "ok",
+            server = "OpenShareBridge",
+            timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        }));
+
+        // 2. PAIRING QR (PNG image)
+        app.MapGet("/api/pairing/qr", (PairingService pairing) =>
+        {
+            var qrData = pairing.InitiatePairing(port);
+            byte[] pngBytes = pairing.GenerateQrCodePng(qrData);
+            logger.LogInformation("QR code generated for pairing.");
+            return Results.File(pngBytes, "image/png", "pairing-qr.png");
+        });
+
+        // 3. PAIRING INIT (JSON)
+        app.MapGet("/api/pairing/init", (PairingService pairing) =>
+        {
+            var qrData = pairing.InitiatePairing(port);
+            return Results.Ok(qrData);
+        });
+
+        // 4. PAIRING COMPLETE
+        app.MapPost("/api/pairing/complete", (
+            [FromBody] PairingRequest request,
+            PairingService pairing) =>
+        {
+            var result = pairing.CompletePairing(request);
+            if (result is null)
+                return Results.BadRequest(new { error = "Invalid or expired pairing token." });
+            return Results.Ok(result);
+        });
+
+        // 5. NFC SYNC
+        app.MapPost("/api/nfc/sync", async (
+            [FromBody] EncryptedNfcEnvelope envelope,
+            [FromHeader(Name = "X-Signature-Hmac-Sha256")] string? signature,
+            [FromHeader(Name = "X-Device-Id")] string? deviceId,
+            IClipboardService clipboard,
+            PairingService pairing,
+            CancellationToken ct) =>
+        {
+            try
+            {
+                NfcCryptoService crypto;
+                if (!string.IsNullOrEmpty(deviceId))
+                {
+                    crypto = pairing.GetCryptoForDevice(deviceId)
+                        ?? pairing.GetDefaultCrypto();
+                }
+                else
+                {
+                    crypto = pairing.GetDefaultCrypto();
+                }
+
+                DecryptedNfcPayload data = crypto.DecryptAndVerify(envelope, signature ?? string.Empty);
+
+                logger.LogInformation("NFC sync received. Tag={Tag}, ClipLen={Len}",
+                    data.TagUid, data.Clipboard.Length);
+
+                await clipboard.SetTextAsync(data.Clipboard, ct);
+
+                return Results.Ok(new { status = "ok", clipboardLength = data.Clipboard.Length });
+            }
+            catch (CryptographicException ex)
+            {
+                logger.LogWarning("Crypto error: {Msg}", ex.Message);
+                return Results.Json(new { error = "Authentication failed" }, statusCode: 401);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to process NFC sync");
+                return Results.BadRequest(new { error = "Invalid payload" });
+            }
+        });
+
+        // 6. CLIPBOARD GET
+        app.MapGet("/api/clipboard", async (
+            IClipboardService clipboard,
+            CancellationToken ct) =>
+        {
+            try
+            {
+                string text = await clipboard.GetTextAsync(ct);
+                return Results.Ok(new ClipboardResponse(
+                    Text: text,
+                    Timestamp: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                ));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to read clipboard");
+                return Results.StatusCode(500);
+            }
+        });
+
+        // 7. CLIPBOARD SET
+        app.MapPost("/api/clipboard", async (
+            [FromBody] ClipboardResponse payload,
+            IClipboardService clipboard,
+            CancellationToken ct) =>
+        {
+            await clipboard.SetTextAsync(payload.Text, ct);
+            return Results.Ok(new { status = "ok" });
+        });
+
+        // 8. DEVICES LIST
+        app.MapGet("/api/devices", (ConfigService config) =>
+        {
+            var devices = config.Config.TrustedDevices.Select(d => new
+            {
+                d.DeviceId,
+                d.Name,
+                d.PairedAt
+            });
+            return Results.Ok(devices);
+        });
+
+        app.Run();
     }
 }

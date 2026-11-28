@@ -12,11 +12,11 @@ permissions:
   contents: write
 
 env:
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '9.0.x'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
-  PROJECT_PATH: 'src/OpenShare.Desktop/OpenShare.Desktop.csproj'
-  ANDROID_DIR: 'src/OpenShare.Android'
+  PROJECT_PATH: 'server/server.csproj'
+  ANDROID_DIR: 'client'
   ARTIFACT_BASE_NAME: 'openshare-bridge'
 
 jobs:
@@ -95,7 +95,7 @@ jobs:
         if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
-          chmod +x "${{ runner.temp }}/publish/OpenShare.Desktop${{ matrix.ext }}" || true
+          chmod +x "${{ runner.temp }}/publish/OpenShareBridge${{ matrix.ext }}" || true
           tar -czf "${{ runner.temp }}/${{ env.ARTIFACT_BASE_NAME }}-${{ matrix.rid }}.tar.gz" \
             -C "${{ runner.temp }}/publish" .
 

@@ -1,9 +1,11 @@
 package com.example.nfc_transmitter
 
 import android.app.PendingIntent
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
@@ -14,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -30,11 +33,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.lifecycleScope
 import com.example.nfc_transmitter.crypto.NfcCryptoHelper
+import com.example.nfc_transmitter.data.ActionStepType
+import com.example.nfc_transmitter.data.NfcScenario
 import com.example.nfc_transmitter.data.PairingConfig
+import com.example.nfc_transmitter.data.ScenarioRepository
 import com.example.nfc_transmitter.data.SecureConfigStore
 import com.example.nfc_transmitter.network.OpenShareApiClient
 import com.example.nfc_transmitter.network.PairingQrPayload
 import com.example.nfc_transmitter.system.HotspotHelper
+import com.example.nfc_transmitter.ui.screens.ActionEditorScreen
 import com.example.nfc_transmitter.ui.screens.HomeScreen
 import com.example.nfc_transmitter.ui.screens.QrScannerScreen
 import com.example.nfc_transmitter.ui.screens.SettingsScreen
@@ -43,6 +50,7 @@ import org.json.JSONObject
 
 private enum class AppTab(val label: String, val icon: ImageVector) {
     Home("Главная", Icons.Default.Home),
+    Actions("Действия", Icons.Default.List),
     QrScanner("QR-код", Icons.Default.Search),
     Settings("Настройки", Icons.Default.Settings)
 }
@@ -50,9 +58,11 @@ private enum class AppTab(val label: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
 
     private lateinit var configStore: SecureConfigStore
+    private lateinit var scenarioRepo: ScenarioRepository
     private var nfcAdapter: NfcAdapter? = null
 
     private var pairingState = mutableStateOf<PairingConfig?>(null)
+    private var scenariosState = mutableStateOf<List<NfcScenario>>(emptyList())
     private var lastNfcStatusState = mutableStateOf("Ожидание касания NFC-метки...")
     private var qrStatusState = mutableStateOf<String?>(null)
 
@@ -61,7 +71,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         configStore = SecureConfigStore(applicationContext)
+        scenarioRepo = ScenarioRepository(applicationContext)
         pairingState.value = configStore.getPairing()
+        scenariosState.value = scenarioRepo.loadAll()
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
 
         handleNfcIntent(intent)
@@ -96,6 +108,32 @@ class MainActivity : ComponentActivity() {
                             onOpenQrScanner = { currentTab = AppTab.QrScanner },
                             onTestSync = {
                                 sendCurrentClipboard(tagUid = "MANUAL_TEST")
+                            },
+                            modifier = Modifier.padding(innerPadding)
+                        )
+
+                        AppTab.Actions -> ActionEditorScreen(
+                            scenarios = scenariosState.value,
+                            onScenariosChange = { updated ->
+                                scenariosState.value = updated
+                                scenarioRepo.saveAll(updated)
+                            },
+                            onExportJson = {
+                                val json = scenarioRepo.exportToJson(scenariosState.value)
+                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("OpenShare Scenarios", json))
+                                lastNfcStatusState.value = "Сценарии скопированы в буфер обмена (JSON)"
+                            },
+                            onImportJson = { rawJson ->
+                                scenarioRepo.importFromJson(rawJson)
+                                    .onSuccess { imported ->
+                                        scenariosState.value = imported
+                                        scenarioRepo.saveAll(imported)
+                                        lastNfcStatusState.value = "Импортировано сценариев: ${imported.size}"
+                                    }
+                                    .onFailure { err ->
+                                        lastNfcStatusState.value = "Ошибка импорта JSON: ${err.message}"
+                                    }
                             },
                             modifier = Modifier.padding(innerPadding)
                         )
@@ -212,10 +250,36 @@ class MainActivity : ComponentActivity() {
                 return
             }
 
-            if (configStore.isAutoHotspotEnabled()) {
-                HotspotHelper.openHotspotSettings(this)
+            val matchingScenario = scenariosState.value.firstOrNull { scenario ->
+                scenario.enabled && (scenario.tagUid.isBlank() || scenario.tagUid.equals(uidHex, ignoreCase = true))
             }
-            sendCurrentClipboard(uidHex)
+
+            if (matchingScenario != null) {
+                executeScenario(matchingScenario, uidHex)
+            } else {
+                if (configStore.isAutoHotspotEnabled()) {
+                    HotspotHelper.openHotspotSettings(this)
+                }
+                sendCurrentClipboard(uidHex)
+            }
+        }
+    }
+
+    private fun executeScenario(scenario: NfcScenario, tagUid: String) {
+        lastNfcStatusState.value = "Выполняется сценарий «${scenario.name}»..."
+        scenario.steps.forEach { step ->
+            when (step.type) {
+                ActionStepType.SYNC_CLIPBOARD -> sendCurrentClipboard(tagUid)
+                ActionStepType.OPEN_HOTSPOT_SETTINGS -> HotspotHelper.openHotspotSettings(this)
+                ActionStepType.OPEN_URL -> {
+                    val url = step.param.trim()
+                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    }
+                }
+            }
         }
     }
 

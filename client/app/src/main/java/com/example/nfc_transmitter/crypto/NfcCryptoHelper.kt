@@ -54,7 +54,7 @@ object NfcCryptoHelper {
         val mac = Mac.getInstance(HMAC_ALGORITHM).apply {
             init(SecretKeySpec(hmacKeyBytes, HMAC_ALGORITHM))
         }
-        val signedMessage = "$timestamp:$ivBase64:$ciphertextBase64"
+        val signedMessage = "$timestamp.$ivBase64.$ciphertextBase64"
         val hmacBytes = mac.doFinal(signedMessage.toByteArray(StandardCharsets.UTF_8))
         val hmacBase64 = Base64.encodeToString(hmacBytes, Base64.NO_WRAP)
 

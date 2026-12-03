@@ -1,5 +1,8 @@
 package com.example.nfc_transmitter
 
+import android.app.PendingIntent
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.nfc.NfcAdapter
 import android.nfc.Tag
@@ -25,9 +28,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.lifecycleScope
+import com.example.nfc_transmitter.crypto.NfcCryptoHelper
+import com.example.nfc_transmitter.data.PairingConfig
+import com.example.nfc_transmitter.data.SecureConfigStore
+import com.example.nfc_transmitter.network.OpenShareApiClient
+import com.example.nfc_transmitter.network.PairingQrPayload
+import com.example.nfc_transmitter.system.HotspotHelper
 import com.example.nfc_transmitter.ui.screens.HomeScreen
 import com.example.nfc_transmitter.ui.screens.QrScannerScreen
 import com.example.nfc_transmitter.ui.screens.SettingsScreen
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 private enum class AppTab(val label: String, val icon: ImageVector) {
     Home("Главная", Icons.Default.Home),
@@ -37,18 +49,30 @@ private enum class AppTab(val label: String, val icon: ImageVector) {
 
 class MainActivity : ComponentActivity() {
 
+    private lateinit var configStore: SecureConfigStore
+    private var nfcAdapter: NfcAdapter? = null
+
+    private var pairingState = mutableStateOf<PairingConfig?>(null)
     private var lastNfcStatusState = mutableStateOf("Ожидание касания NFC-метки...")
+    private var qrStatusState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        configStore = SecureConfigStore(applicationContext)
+        pairingState.value = configStore.getPairing()
+        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
+
         handleNfcIntent(intent)
 
         setContent {
             MaterialTheme {
                 var currentTab by remember { mutableStateOf(AppTab.Home) }
-                var tagUidFilter by remember { mutableStateOf("") }
-                var autoHotspotEnabled by remember { mutableStateOf(false) }
+                var tagUidFilter by remember { mutableStateOf(configStore.getTagUidFilter()) }
+                var autoHotspotEnabled by remember { mutableStateOf(configStore.isAutoHotspotEnabled()) }
+
+                val pairing = pairingState.value
 
                 Scaffold(
                     bottomBar = {
@@ -66,25 +90,37 @@ class MainActivity : ComponentActivity() {
                 ) { innerPadding ->
                     when (currentTab) {
                         AppTab.Home -> HomeScreen(
-                            isPaired = false,
-                            serverAddress = null,
+                            isPaired = pairing != null,
+                            serverAddress = pairing?.let { "${it.serverIp}:${it.serverPort}" },
                             lastNfcStatus = lastNfcStatusState.value,
                             onOpenQrScanner = { currentTab = AppTab.QrScanner },
                             onTestSync = {
-                                lastNfcStatusState.value = "Тестовая отправка будет подключена на этапе 3.4"
+                                sendCurrentClipboard(tagUid = "MANUAL_TEST")
                             },
                             modifier = Modifier.padding(innerPadding)
                         )
 
                         AppTab.QrScanner -> QrScannerScreen(
+                            onQrScanned = { rawJson ->
+                                handleQrPairing(rawJson) {
+                                    currentTab = AppTab.Home
+                                }
+                            },
+                            statusMessage = qrStatusState.value,
                             modifier = Modifier.padding(innerPadding)
                         )
 
                         AppTab.Settings -> SettingsScreen(
                             tagUidFilter = tagUidFilter,
-                            onTagUidFilterChange = { tagUidFilter = it },
+                            onTagUidFilterChange = {
+                                tagUidFilter = it
+                                configStore.setTagUidFilter(it)
+                            },
                             autoHotspotEnabled = autoHotspotEnabled,
-                            onAutoHotspotChange = { autoHotspotEnabled = it },
+                            onAutoHotspotChange = {
+                                autoHotspotEnabled = it
+                                configStore.setAutoHotspotEnabled(it)
+                            },
                             modifier = Modifier.padding(innerPadding)
                         )
                     }
@@ -93,10 +129,67 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val adapter = nfcAdapter ?: return
+        val intent = Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE
+        } else {
+            0
+        }
+        val pendingIntent = PendingIntent.getActivity(this, 0, intent, flags)
+        adapter.enableForegroundDispatch(this, pendingIntent, null, null)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        nfcAdapter?.disableForegroundDispatch(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleNfcIntent(intent)
+    }
+
+    private fun handleQrPairing(rawJson: String, onSuccess: () -> Unit) {
+        qrStatusState.value = "Выполняется сопряжение с ПК..."
+        lifecycleScope.launch {
+            val parsed = runCatching {
+                val json = JSONObject(rawJson)
+                PairingQrPayload(
+                    ip = json.getString("ip"),
+                    port = json.getInt("port"),
+                    pairingToken = json.getString("pairingToken"),
+                    aesKeyBase64 = json.getString("aesKeyBase64"),
+                    hmacKeyBase64 = json.getString("hmacKeyBase64")
+                )
+            }
+
+            val qr = parsed.getOrElse {
+                qrStatusState.value = "Неверный формат QR-кода: ${it.message}"
+                return@launch
+            }
+
+            val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+            val result = OpenShareApiClient.completePairing(qr, deviceName)
+            result.onSuccess { deviceId ->
+                val saved = PairingConfig(
+                    serverIp = qr.ip,
+                    serverPort = qr.port,
+                    deviceId = deviceId,
+                    aesKeyBase64 = qr.aesKeyBase64,
+                    hmacKeyBase64 = qr.hmacKeyBase64
+                )
+                configStore.savePairing(saved)
+                pairingState.value = saved
+                qrStatusState.value = "Успешно подключено!"
+                onSuccess()
+            }.onFailure { err ->
+                qrStatusState.value = "Ошибка сопряжения: ${err.message}"
+            }
+        }
     }
 
     private fun handleNfcIntent(intent: Intent?) {
@@ -112,8 +205,59 @@ class MainActivity : ComponentActivity() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(NfcAdapter.EXTRA_TAG)
             }
-            val uidHex = tag?.id?.joinToString(":") { "%02X".format(it) } ?: "неизвестный UID"
-            lastNfcStatusState.value = "Обнаружена метка: $uidHex"
+            val uidHex = tag?.id?.joinToString(":") { "%02X".format(it) } ?: return
+            val filter = configStore.getTagUidFilter()
+            if (filter.isNotBlank() && !uidHex.equals(filter, ignoreCase = true)) {
+                lastNfcStatusState.value = "Метка $uidHex проигнорирована (фильтр: $filter)"
+                return
+            }
+
+            if (configStore.isAutoHotspotEnabled()) {
+                HotspotHelper.openHotspotSettings(this)
+            }
+            sendCurrentClipboard(uidHex)
+        }
+    }
+
+    private fun sendCurrentClipboard(tagUid: String) {
+        val pairing = pairingState.value
+        if (pairing == null) {
+            lastNfcStatusState.value = "Метка $tagUid: сначала привяжите ПК по QR-коду"
+            return
+        }
+
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = clipboard.primaryClip
+            ?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)
+            ?.coerceToText(this)
+            ?.toString()
+            ?: ""
+
+        if (text.isBlank()) {
+            lastNfcStatusState.value = "Метка $tagUid: буфер обмена пуст"
+            return
+        }
+
+        lastNfcStatusState.value = "Отправка буфера на ${pairing.serverIp}..."
+        lifecycleScope.launch {
+            val envelope = NfcCryptoHelper.encryptAndSign(
+                tagUid = tagUid,
+                clipboardText = text,
+                aesKeyBase64 = pairing.aesKeyBase64,
+                hmacKeyBase64 = pairing.hmacKeyBase64
+            )
+            val res = OpenShareApiClient.sendNfcSync(
+                ip = pairing.serverIp,
+                port = pairing.serverPort,
+                deviceId = pairing.deviceId,
+                envelope = envelope
+            )
+            res.onSuccess {
+                lastNfcStatusState.value = "Буфер отправлен (метка $tagUid)"
+            }.onFailure { err ->
+                lastNfcStatusState.value = "Ошибка отправки: ${err.message}"
+            }
         }
     }
 }

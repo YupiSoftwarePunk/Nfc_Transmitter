@@ -51,6 +51,51 @@ public class Program
         string localIp = CertificateService.GetPrimaryLocalIp();
         logger.LogInformation("OpenShareBridge starting on https://{Ip}:{Port}", localIp, port);
 
+        // 0. PAIRING WEB PAGE
+        app.MapGet("/pairing", () =>
+        {
+            const string html = """
+                <!doctype html>
+                <html lang="ru">
+                <head>
+                <meta charset="utf-8" />
+                <title>OpenShareBridge — Сопряжение</title>
+                <style>
+                    body { font-family: sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #111; color: #eee; }
+                    .card { text-align: center; padding: 24px; border: 2px solid #f5b902; border-radius: 12px; background: #1a1a1a; }
+                    img { width: 260px; height: 260px; background: #fff; padding: 8px; border-radius: 8px; }
+                    button { margin-top: 16px; padding: 10px 18px; cursor: pointer; font-weight: 600; }
+                </style>
+                </head>
+                <body>
+                <div class="card">
+                    <h2>Сопряжение устройства</h2>
+                    <p id="info">Загрузка QR-кода...</p>
+                    <img id="qr" alt="QR Code" />
+                    <div><button id="refresh" type="button">Обновить QR-код</button></div>
+                </div>
+                <script>
+                    async function loadQr() {
+                    const res = await fetch('/api/pairing/init');
+                    const data = await res.json();
+                    document.getElementById('info').textContent = `${data.ip}:${data.port}`;
+                    const qrRes = await fetch('/api/pairing/qr', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    const blob = await qrRes.blob();
+                    document.getElementById('qr').src = URL.createObjectURL(blob);
+                    }
+                    document.getElementById('refresh').addEventListener('click', loadQr);
+                    loadQr();
+                </script>
+                </body>
+                </html>
+                """;
+            return Results.Content(html, "text/html; charset=utf-8");
+        });
+
         // 1. HEALTH CHECK
         app.MapGet("/api/health", () => Results.Ok(new
         {

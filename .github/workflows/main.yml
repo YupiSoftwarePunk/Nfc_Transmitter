@@ -4,6 +4,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 env:
   DOTNET_VERSION: '9.0.x'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -37,7 +40,7 @@ jobs:
           cache: 'gradle'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Build Android project
         working-directory: ${{ env.ANDROID_DIR }}
@@ -123,7 +126,7 @@ jobs:
           cache: 'gradle'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Build APK
         working-directory: ${{ env.ANDROID_DIR }}
@@ -131,9 +134,38 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon
 
+      - name: Prepare clean APK file
+        run: |
+          mkdir -p "${{ runner.temp }}/apk-out"
+          APK_FILE=$(find "${{ env.ANDROID_DIR }}/app/build/outputs/apk" -name "*.apk" | head -n 1)
+          test -n "$APK_FILE"
+          cp "$APK_FILE" "${{ runner.temp }}/apk-out/${{ env.ARTIFACT_PREFIX }}-android.apk"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ARTIFACT_PREFIX }}-android
-          path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/**/*.apk
+          path: ${{ runner.temp }}/apk-out/${{ env.ARTIFACT_PREFIX }}-android.apk
           if-no-files-found: error
+
+  publish-release:
+    name: Publish Latest Release Assets
+    needs: [ package, package-android ]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all built files
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/release-files
+          merge-multiple: true
+
+      - name: Update latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Build
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: ${{ runner.temp }}/release-files/*

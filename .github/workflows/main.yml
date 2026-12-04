@@ -24,7 +24,7 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-          cache: true
+          cache: false
 
       - name: Build server
         run: dotnet build "${{ env.SERVER_PROJECT }}" -c Release
@@ -71,7 +71,7 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-          cache: true
+          cache: false
 
       - name: Publish single-file binary
         run: >

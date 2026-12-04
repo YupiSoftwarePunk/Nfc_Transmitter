@@ -144,15 +144,15 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Build Unsigned Release APK (fallback)
+      - name: Build Debug APK (fallback when keystore not configured)
         if: secrets.ANDROID_KEYSTORE_BASE64 == ''
         working-directory: ${{ env.ANDROID_DIR }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleDebug --no-daemon
 
       - name: Collect APK artifact
         run: |
           mkdir -p "${{ runner.temp }}/apk-out"
-          APK_PATH=$(find "${{ env.ANDROID_DIR }}/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
+          APK_PATH=$(find "${{ env.ANDROID_DIR }}/app/build/outputs/apk" -name "*.apk" | head -n 1)
           test -n "$APK_PATH"
           cp "$APK_PATH" "${{ runner.temp }}/apk-out/${{ env.ARTIFACT_BASE_NAME }}-android.apk"
 

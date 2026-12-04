@@ -6,19 +6,6 @@
   <component name="ChangeListManager">
     <list default="true" id="7520f812-4a19-4333-8dae-b3d1b5f698a8" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/bin/Debug/net9.0/OpenShareBridge.dll" beforeDir="false" afterPath="$PROJECT_DIR$/server/bin/Debug/net9.0/OpenShareBridge.dll" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/bin/Debug/net9.0/OpenShareBridge.exe" beforeDir="false" afterPath="$PROJECT_DIR$/server/bin/Debug/net9.0/OpenShareBridge.exe" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/bin/Debug/net9.0/OpenShareBridge.pdb" beforeDir="false" afterPath="$PROJECT_DIR$/server/bin/Debug/net9.0/OpenShareBridge.pdb" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/OpenShareBridge.dll" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/OpenShareBridge.dll" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/OpenShareBridge.pdb" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/OpenShareBridge.pdb" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/apphost.exe" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/apphost.exe" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/ref/OpenShareBridge.dll" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/ref/OpenShareBridge.dll" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/refint/OpenShareBridge.dll" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/refint/OpenShareBridge.dll" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/rjsmcshtml.dswa.cache.json" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/rjsmcshtml.dswa.cache.json" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/rjsmrazor.dswa.cache.json" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/rjsmrazor.dswa.cache.json" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/server.AssemblyInfo.cs" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/server.AssemblyInfo.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/server.AssemblyInfoInputs.cache" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/server.AssemblyInfoInputs.cache" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/obj/Debug/net9.0/server.sourcelink.json" beforeDir="false" afterPath="$PROJECT_DIR$/server/obj/Debug/net9.0/server.sourcelink.json" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

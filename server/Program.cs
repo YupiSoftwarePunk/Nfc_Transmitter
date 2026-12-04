@@ -58,38 +58,185 @@ public class Program
                 <!doctype html>
                 <html lang="ru">
                 <head>
-                <meta charset="utf-8" />
-                <title>OpenShareBridge — Сопряжение</title>
-                <style>
-                    body { font-family: sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #111; color: #eee; }
-                    .card { text-align: center; padding: 24px; border: 2px solid #f5b902; border-radius: 12px; background: #1a1a1a; }
-                    img { width: 260px; height: 260px; background: #fff; padding: 8px; border-radius: 8px; }
-                    button { margin-top: 16px; padding: 10px 18px; cursor: pointer; font-weight: 600; }
-                </style>
+                  <meta charset="utf-8" />
+                  <meta name="viewport" content="width=device-width, initial-scale=1" />
+                  <title>OpenShareBridge — Сопряжение</title>
+                  <style>
+                    body {
+                      font-family: system-ui, -apple-system, sans-serif;
+                      display: grid;
+                      place-items: center;
+                      min-height: 100vh;
+                      margin: 0;
+                      background: #111111;
+                      color: #f3f4f6;
+                    }
+                    .card {
+                      text-align: center;
+                      padding: 28px;
+                      border: 2px solid #f5b902;
+                      border-radius: 12px;
+                      background: #1a1a1a;
+                      max-width: 360px;
+                      width: 100%;
+                    }
+                    h2 {
+                      margin: 0 0 8px;
+                      font-size: 20px;
+                    }
+                    .meta {
+                      margin: 0 0 18px;
+                      font-size: 13px;
+                      color: #d1d5db;
+                      word-break: break-all;
+                    }
+                    .status {
+                      margin: 14px 0 0;
+                      padding: 10px 12px;
+                      border-radius: 8px;
+                      font-size: 13px;
+                      font-weight: 600;
+                      background: #242424;
+                      color: #e5e7eb;
+                      border: 1px solid #374151;
+                    }
+                    .status--connected {
+                      background: #162a14;
+                      color: #a3ff00;
+                      border-color: #a3ff00;
+                    }
+                    img {
+                      width: 256px;
+                      height: 256px;
+                      background: #ffffff;
+                      padding: 10px;
+                      border-radius: 8px;
+                      display: block;
+                      margin: 0 auto;
+                    }
+                    button {
+                      margin-top: 16px;
+                      padding: 10px 18px;
+                      border: 2px solid #111111;
+                      border-radius: 8px;
+                      background: #f5b902;
+                      color: #111111;
+                      font-weight: 700;
+                      cursor: pointer;
+                    }
+                    button:hover {
+                      filter: brightness(1.05);
+                    }
+                  </style>
                 </head>
                 <body>
-                <div class="card">
+                  <div class="card">
                     <h2>Сопряжение устройства</h2>
-                    <p id="info">Загрузка QR-кода...</p>
-                    <img id="qr" alt="QR Code" />
-                    <div><button id="refresh" type="button">Обновить QR-код</button></div>
-                </div>
-                <script>
-                    async function loadQr() {
-                    const res = await fetch('/api/pairing/init');
-                    const data = await res.json();
-                    document.getElementById('info').textContent = `${data.ip}:${data.port}`;
-                    const qrRes = await fetch('/api/pairing/qr', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(data)
-                    });
-                    const blob = await qrRes.blob();
-                    document.getElementById('qr').src = URL.createObjectURL(blob);
+                    <p id="endpoint" class="meta">Загрузка данных...</p>
+                    <img id="qr" alt="QR-код сопряжения" />
+                    <p id="token" class="meta"></p>
+                    <div id="status" class="status">Ожидание сканирования QR-кода...</div>
+                    <button id="refresh" type="button">Обновить QR-код</button>
+                  </div>
+                  <script>
+                    const POLL_INTERVAL_MS = 2000;
+                    let currentObjectUrl = null;
+                    let pollTimerId = null;
+                    let knownDeviceIds = new Set();
+
+                    function stopPolling() {
+                      if (pollTimerId !== null) {
+                        clearInterval(pollTimerId);
+                        pollTimerId = null;
+                      }
                     }
-                    document.getElementById('refresh').addEventListener('click', loadQr);
-                    loadQr();
-                </script>
+
+                    function setStatus(text, isConnected = false) {
+                      const statusEl = document.getElementById('status');
+                      statusEl.textContent = text;
+                      statusEl.classList.toggle('status--connected', isConnected);
+                    }
+
+                    async function fetchDevices() {
+                      const res = await fetch('/api/devices', { cache: 'no-store' });
+                      if (!res.ok) return null;
+                      return await res.json();
+                    }
+
+                    async function checkPairingStatus() {
+                      try {
+                        const devices = await fetchDevices();
+                        if (!Array.isArray(devices)) return;
+
+                        const newDevice = devices.find(d => !knownDeviceIds.has(d.deviceId));
+                        if (newDevice) {
+                          devices.forEach(d => knownDeviceIds.add(d.deviceId));
+                          stopPolling();
+                          setStatus(
+                            `Подключено: ${newDevice.name} (${newDevice.deviceId.slice(0, 8)}...)`,
+                            true
+                          );
+                        }
+                      } catch {
+                        // Игнорируем кратковременные сетевые сбои во время опроса
+                      }
+                    }
+
+                    async function loadPairingQr() {
+                      stopPolling();
+
+                      const endpointEl = document.getElementById('endpoint');
+                      const tokenEl = document.getElementById('token');
+                      const qrEl = document.getElementById('qr');
+
+                      endpointEl.textContent = 'Инициализация сессии...';
+                      tokenEl.textContent = '';
+                      setStatus('Подготовка сессии сопряжения...', false);
+
+                      try {
+                        const initialDevices = await fetchDevices();
+                        knownDeviceIds = new Set(
+                          Array.isArray(initialDevices) ? initialDevices.map(d => d.deviceId) : []
+                        );
+
+                        const initRes = await fetch('/api/pairing/init', { cache: 'no-store' });
+                        if (!initRes.ok) {
+                          endpointEl.textContent = 'Ошибка инициализации сопряжения';
+                          setStatus('Не удалось создать сессию', false);
+                          return;
+                        }
+
+                        const data = await initRes.json();
+                        endpointEl.textContent = `https://${data.ip}:${data.port}`;
+                        tokenEl.textContent = `Token: ${data.pairingToken}`;
+
+                        const qrUrl = `/api/pairing/qr?token=${encodeURIComponent(data.pairingToken)}`;
+                        const qrRes = await fetch(qrUrl, { cache: 'no-store' });
+                        if (!qrRes.ok) {
+                          endpointEl.textContent = 'Ошибка генерации QR-кода';
+                          setStatus('Не удалось сгенерировать QR-код', false);
+                          return;
+                        }
+
+                        const blob = await qrRes.blob();
+                        if (currentObjectUrl) {
+                          URL.revokeObjectURL(currentObjectUrl);
+                        }
+                        currentObjectUrl = URL.createObjectURL(blob);
+                        qrEl.src = currentObjectUrl;
+
+                        setStatus('Ожидание сканирования QR-кода...', false);
+                        pollTimerId = setInterval(checkPairingStatus, POLL_INTERVAL_MS);
+                      } catch {
+                        endpointEl.textContent = 'Ошибка соединения с сервером';
+                        setStatus('Сервер недоступен', false);
+                      }
+                    }
+
+                    window.addEventListener('beforeunload', stopPolling);
+                    document.getElementById('refresh').addEventListener('click', loadPairingQr);
+                    loadPairingQr();
+                  </script>
                 </body>
                 </html>
                 """;

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("OpenShareBridge")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+6b9b631ec0266b39f6089a969962e64bff91d30e")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+4f72c76b748f5c8e421c9e1dab4ceec8e1f6b809")]
 [assembly: System.Reflection.AssemblyProductAttribute("OpenShareBridge")]
 [assembly: System.Reflection.AssemblyTitleAttribute("OpenShareBridge")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

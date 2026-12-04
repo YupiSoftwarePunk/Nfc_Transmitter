@@ -34,7 +34,7 @@ dotnet run --project server/server.csproj --no-launch-profile
 
 1. На ПК откройте в браузере:
    ```text
-   https://127.0.0.1:5000/api/pairing/qr
+   https://127.0.0.1:5000/pairing
    ```
    *(Примите предупреждение браузера о самоподписном сертификате).*
 2. На телефоне откройте **OpenShareNFC** → вкладка **«QR-код»** → наведите камеру на QR-код.

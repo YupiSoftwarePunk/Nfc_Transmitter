@@ -10,18 +10,25 @@ namespace OpenShareBridge.Services;
 /// </summary>
 public static class CertificateService
 {
+    private const string CertificatePassword = "openshare-local";
+    private const string ServerAuthOid = "1.3.6.1.5.5.7.3.1";
+    private const X509KeyStorageFlags KeyFlags =
+        X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable;
+
     public static X509Certificate2 GetOrCreateCertificate(string configDir)
     {
+        Directory.CreateDirectory(configDir);
         string pfxPath = Path.Combine(configDir, "openshare.pfx");
-        const string password = "openshare-local";
 
         if (File.Exists(pfxPath))
         {
-            return X509CertificateLoader.LoadPkcs12FromFile(pfxPath, password,
-                X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.PersistKeySet);
+            var existing = LoadPfx(pfxPath);
+            if (existing.HasPrivateKey)
+                return existing;
+
+            existing.Dispose();
         }
 
-        // Генерируем самоподписной сертификат
         using var rsa = RSA.Create(2048);
 
         var request = new CertificateRequest(
@@ -30,13 +37,11 @@ public static class CertificateService
             HashAlgorithmName.SHA256,
             RSASignaturePadding.Pkcs1);
 
-        // Добавляем SAN (Subject Alternative Names) для работы на всех локальных IP
         var sanBuilder = new SubjectAlternativeNameBuilder();
         sanBuilder.AddDnsName("localhost");
         sanBuilder.AddIpAddress(IPAddress.Loopback);
         sanBuilder.AddIpAddress(IPAddress.IPv6Loopback);
 
-        // Добавляем все локальные IPv4
         foreach (var ip in GetLocalIpAddresses())
         {
             sanBuilder.AddIpAddress(ip);
@@ -44,22 +49,29 @@ public static class CertificateService
 
         request.CertificateExtensions.Add(sanBuilder.Build());
         request.CertificateExtensions.Add(
-            new X509BasicConstraintsExtension(false, false, 0, true));
+            new X509BasicConstraintsExtension(false, false, 0, false));
         request.CertificateExtensions.Add(
             new X509KeyUsageExtension(
-                X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
+                X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,
+                critical: true));
+        request.CertificateExtensions.Add(
+            new X509EnhancedKeyUsageExtension(
+                [new Oid(ServerAuthOid, "Server Authentication")],
+                critical: false));
 
-        var cert = request.CreateSelfSigned(
+        using var selfSigned = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddDays(-1),
             DateTimeOffset.UtcNow.AddYears(5));
 
-        // Сохраняем на диск
-        Directory.CreateDirectory(configDir);
-        byte[] pfxBytes = cert.Export(X509ContentType.Pfx, password);
+        byte[] pfxBytes = selfSigned.Export(X509ContentType.Pfx, CertificatePassword);
         File.WriteAllBytes(pfxPath, pfxBytes);
 
-        return X509CertificateLoader.LoadPkcs12(pfxBytes, password,
-            X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.PersistKeySet);
+        return X509CertificateLoader.LoadPkcs12(pfxBytes, CertificatePassword, KeyFlags);
+    }
+
+    private static X509Certificate2 LoadPfx(string pfxPath)
+    {
+        return X509CertificateLoader.LoadPkcs12FromFile(pfxPath, CertificatePassword, KeyFlags);
     }
 
     public static IEnumerable<IPAddress> GetLocalIpAddresses()
@@ -70,11 +82,14 @@ public static class CertificateService
     }
 
     /// <summary>
-    /// Возвращает первый «реальный» локальный IPv4 (не 127.0.0.1).
+    /// Возвращает первый локальный IPv4 (предпочитая не loopback).
     /// </summary>
     public static string GetPrimaryLocalIp()
     {
-        var ip = GetLocalIpAddresses().FirstOrDefault();
+        var ip = GetLocalIpAddresses()
+            .FirstOrDefault(addr => !IPAddress.IsLoopback(addr))
+            ?? GetLocalIpAddresses().FirstOrDefault();
+
         return ip?.ToString() ?? "127.0.0.1";
     }
 }

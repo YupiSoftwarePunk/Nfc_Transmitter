@@ -1,5 +1,6 @@
 package com.example.nfc_transmitter.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,10 +21,13 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -41,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import com.example.nfc_transmitter.data.ActionStep
 import com.example.nfc_transmitter.data.ActionStepType
 import com.example.nfc_transmitter.data.NfcScenario
+import com.example.nfc_transmitter.data.ScenarioTemplates
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActionEditorScreen(
     scenarios: List<NfcScenario>,
@@ -52,6 +58,7 @@ fun ActionEditorScreen(
 ) {
     var importText by remember { mutableStateOf("") }
     var showImport by remember { mutableStateOf(false) }
+    var pickerTargetScenarioId by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -83,7 +90,28 @@ fun ActionEditorScreen(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Добавить")
+                Text("Создать")
+            }
+        }
+
+        // Быстрые шаблоны сценариев
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilledTonalButton(
+                onClick = { onScenariosChange(scenarios + ScenarioTemplates.quickSync()) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("+ Буфер и тост", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalButton(
+                onClick = { onScenariosChange(scenarios + ScenarioTemplates.hotspotAndSync()) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("+ Точка доступа", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -142,8 +170,68 @@ fun ActionEditorScreen(
                     },
                     onDelete = {
                         onScenariosChange(scenarios.filterNot { it.id == scenario.id })
+                    },
+                    onOpenActionPicker = {
+                        pickerTargetScenarioId = scenario.id
                     }
                 )
+            }
+        }
+    }
+
+    if (pickerTargetScenarioId != null) {
+        ModalBottomSheet(
+            onDismissRequest = { pickerTargetScenarioId = null }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Выберите действие",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+
+                ActionStepType.entries.forEach { type ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val targetId = pickerTargetScenarioId
+                                if (targetId != null) {
+                                    onScenariosChange(
+                                        scenarios.map { sc ->
+                                            if (sc.id == targetId) {
+                                                sc.copy(steps = sc.steps + ActionStep(type = type))
+                                            } else {
+                                                sc
+                                            }
+                                        }
+                                    )
+                                }
+                                pickerTargetScenarioId = null
+                            },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = type.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = type.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -153,7 +241,8 @@ fun ActionEditorScreen(
 private fun ScenarioCard(
     scenario: NfcScenario,
     onUpdate: (NfcScenario) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onOpenActionPicker: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -281,26 +370,14 @@ private fun ScenarioCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(
+            FilledTonalButton(
+                onClick = onOpenActionPicker,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                shape = RoundedCornerShape(10.dp)
             ) {
-                ActionStepType.entries.forEach { type ->
-                    OutlinedButton(
-                        onClick = {
-                            onUpdate(scenario.copy(steps = scenario.steps + ActionStep(type = type)))
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(
-                            text = "+ ${type.title.substringBefore(" ")}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                Icon(Icons.Default.Add, contentDescription = null)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Добавить шаг")
             }
         }
     }

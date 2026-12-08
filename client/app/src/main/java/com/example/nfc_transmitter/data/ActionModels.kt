@@ -6,10 +6,54 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-enum class ActionStepType(val title: String, val requiresParam: Boolean, val paramHint: String) {
-    SYNC_CLIPBOARD("Отправить буфер на ПК", false, ""),
-    OPEN_HOTSPOT_SETTINGS("Открыть настройки точки доступа", false, ""),
-    OPEN_URL("Открыть ссылку на телефоне", true, "https://example.com")
+enum class ActionStepType(
+    val title: String,
+    val description: String,
+    val requiresParam: Boolean,
+    val paramHint: String
+) {
+    SYNC_CLIPBOARD(
+        title = "Отправить буфер на ПК",
+        description = "Шифрует и передаёт текст из буфера обмена на компьютер",
+        requiresParam = false,
+        paramHint = ""
+    ),
+    OPEN_HOTSPOT_SETTINGS(
+        title = "Точка доступа Wi-Fi",
+        description = "Открывает экран включения мобильной точки доступа",
+        requiresParam = false,
+        paramHint = ""
+    ),
+    OPEN_WIFI_SETTINGS(
+        title = "Настройки Wi-Fi",
+        description = "Быстрый переход к выбору сети Wi-Fi",
+        requiresParam = false,
+        paramHint = ""
+    ),
+    OPEN_BLUETOOTH_SETTINGS(
+        title = "Настройки Bluetooth",
+        description = "Быстрый переход к подключению Bluetooth-устройств",
+        requiresParam = false,
+        paramHint = ""
+    ),
+    OPEN_URL(
+        title = "Открыть ссылку",
+        description = "Открывает указанный URL в браузере на телефоне",
+        requiresParam = true,
+        paramHint = "https://example.com"
+    ),
+    LAUNCH_APP(
+        title = "Запустить приложение",
+        description = "Открывает приложение по имени пакета (package name)",
+        requiresParam = true,
+        paramHint = "org.telegram.messenger"
+    ),
+    SHOW_TOAST(
+        title = "Показать уведомление",
+        description = "Выводит всплывающую подсказку при касании метки",
+        requiresParam = true,
+        paramHint = "Текст уведомления"
+    )
 }
 
 data class ActionStep(
@@ -25,6 +69,26 @@ data class NfcScenario(
     val enabled: Boolean = true,
     val steps: List<ActionStep> = emptyList()
 )
+
+object ScenarioTemplates {
+    fun quickSync(): NfcScenario = NfcScenario(
+        name = "Быстрый обмен с ПК",
+        tagUid = "",
+        steps = listOf(
+            ActionStep(type = ActionStepType.SYNC_CLIPBOARD),
+            ActionStep(type = ActionStepType.SHOW_TOAST, param = "Буфер отправлен на ПК")
+        )
+    )
+
+    fun hotspotAndSync(): NfcScenario = NfcScenario(
+        name = "Точка доступа + ПК",
+        tagUid = "",
+        steps = listOf(
+            ActionStep(type = ActionStepType.OPEN_HOTSPOT_SETTINGS),
+            ActionStep(type = ActionStepType.SYNC_CLIPBOARD)
+        )
+    )
+}
 
 class ScenarioRepository(context: Context) {
 

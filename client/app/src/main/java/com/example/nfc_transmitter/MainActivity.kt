@@ -10,6 +10,8 @@ import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -271,12 +273,32 @@ class MainActivity : ComponentActivity() {
             when (step.type) {
                 ActionStepType.SYNC_CLIPBOARD -> sendCurrentClipboard(tagUid)
                 ActionStepType.OPEN_HOTSPOT_SETTINGS -> HotspotHelper.openHotspotSettings(this)
+                ActionStepType.OPEN_WIFI_SETTINGS -> runCatching {
+                    startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                }
+                ActionStepType.OPEN_BLUETOOTH_SETTINGS -> runCatching {
+                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                }
                 ActionStepType.OPEN_URL -> {
                     val url = step.param.trim()
                     if (url.startsWith("http://") || url.startsWith("https://")) {
                         runCatching {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                         }
+                    }
+                }
+                ActionStepType.LAUNCH_APP -> {
+                    val pkg = step.param.trim()
+                    if (pkg.isNotBlank()) {
+                        packageManager.getLaunchIntentForPackage(pkg)?.let { launchIntent ->
+                            startActivity(launchIntent)
+                        }
+                    }
+                }
+                ActionStepType.SHOW_TOAST -> {
+                    val msg = step.param.trim()
+                    if (msg.isNotBlank()) {
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
             }

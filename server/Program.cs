@@ -21,6 +21,9 @@ public class Program
 
         var configService = new ConfigService(configDir);
         int port = configService.Config.Port;
+        int publicPort = int.TryParse(Environment.GetEnvironmentVariable("OPENSHARE_HOST_PORT"), out var envPort) && envPort > 0
+            ? envPort
+            : port;
 
         var builder = WebApplication.CreateBuilder(args);
 
@@ -254,7 +257,7 @@ public class Program
         // 2. PAIRING QR (PNG image)
         app.MapGet("/api/pairing/qr", (PairingService pairing) =>
         {
-            var qrData = pairing.InitiatePairing(port);
+            var qrData = pairing.InitiatePairing(publicPort);
             byte[] pngBytes = pairing.GenerateQrCodePng(qrData);
             logger.LogInformation("QR code generated for pairing.");
             return Results.File(pngBytes, "image/png", "pairing-qr.png");
@@ -263,7 +266,7 @@ public class Program
         // 3. PAIRING INIT (JSON)
         app.MapGet("/api/pairing/init", (PairingService pairing) =>
         {
-            var qrData = pairing.InitiatePairing(port);
+            var qrData = pairing.InitiatePairing(publicPort);
             return Results.Ok(qrData);
         });
 

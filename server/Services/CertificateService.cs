@@ -98,6 +98,10 @@ public static class CertificateService
     /// </summary>
     public static string GetPrimaryLocalIp()
     {
+        var envIp = Environment.GetEnvironmentVariable("OPENSHARE_HOST_IP");
+        if (!string.IsNullOrWhiteSpace(envIp))
+            return envIp.Trim();
+
         var ip = GetLocalIpAddresses()
             .FirstOrDefault(addr => !IPAddress.IsLoopback(addr))
             ?? GetLocalIpAddresses().FirstOrDefault();

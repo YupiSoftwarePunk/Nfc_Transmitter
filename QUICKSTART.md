@@ -4,21 +4,14 @@
 
 Убедитесь, что ПК и смартфон находятся в **одной локальной Wi-Fi сети**.
 
-### Вариант А: Через Docker (одной командой)
-В корне репозитория выполните:
-```powershell
-docker compose up -d --build
-```
-Сервер поднимется в контейнере на порту `5000`, а сертификаты и привязанные устройства сохранятся в volume `openshare_data`.
-
-### Вариант Б: Из исходников (.NET 9)
+### Вариант А: Из исходников (.NET 9)
 В корне репозитория выполните:
 ```powershell
 dotnet run --project server/server.csproj --no-launch-profile
 ```
 Сервер запустится на `https://<IP_ПК>:5000` (точный локальный IP будет выведен в консоль).
 
-### Вариант В: Готовый бинарник из GitHub Releases
+### Вариант Б: Готовый бинарник из GitHub Releases
 Скачайте архив под вашу ОС со страницы **Releases** на GitHub, распакуйте и запустите исполняемый файл `OpenShareBridge`.
 
 > Если порт `5000` уже занят другим приложением, измените его в `%LOCALAPPDATA%\OpenShareBridge\config.json` (Windows) или `~/.local/share/OpenShareBridge/config.json` (Linux/macOS).
@@ -41,7 +34,7 @@ dotnet run --project server/server.csproj --no-launch-profile
 
 1. На ПК откройте в браузере:
    ```text
-   https://127.0.0.1:5080/pairing
+   https://127.0.0.1:5000/pairing
    ```
    *(Примите предупреждение браузера о самоподписном сертификате).*
 2. На телефоне откройте **OpenShareNFC** → вкладка **«QR-код»** → наведите камеру на QR-код.

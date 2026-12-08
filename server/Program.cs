@@ -292,15 +292,15 @@ public class Program
         {
             try
             {
-                NfcCryptoService crypto;
-                if (!string.IsNullOrEmpty(deviceId))
+                if (string.IsNullOrWhiteSpace(deviceId))
                 {
-                    crypto = pairing.GetCryptoForDevice(deviceId)
-                        ?? pairing.GetDefaultCrypto();
+                    return Results.Json(new { error = "Missing X-Device-Id header" }, statusCode: 401);
                 }
-                else
+
+                NfcCryptoService? crypto = pairing.GetCryptoForDevice(deviceId);
+                if (crypto is null)
                 {
-                    crypto = pairing.GetDefaultCrypto();
+                    return Results.Json(new { error = "Unknown device" }, statusCode: 401);
                 }
 
                 DecryptedNfcPayload data = crypto.DecryptAndVerify(envelope, signature ?? string.Empty);
@@ -324,11 +324,15 @@ public class Program
             }
         });
 
-        // 6. CLIPBOARD GET
+        // 6. CLIPBOARD GET (localhost only)
         app.MapGet("/api/clipboard", async (
+            HttpContext http,
             IClipboardService clipboard,
             CancellationToken ct) =>
         {
+            if (http.Connection.RemoteIpAddress is { } remoteIp && !System.Net.IPAddress.IsLoopback(remoteIp))
+                return Results.StatusCode(403);
+
             try
             {
                 string text = await clipboard.GetTextAsync(ct);
@@ -344,19 +348,26 @@ public class Program
             }
         });
 
-        // 7. CLIPBOARD SET
+        // 7. CLIPBOARD SET (localhost only)
         app.MapPost("/api/clipboard", async (
+            HttpContext http,
             [FromBody] ClipboardResponse payload,
             IClipboardService clipboard,
             CancellationToken ct) =>
         {
+            if (http.Connection.RemoteIpAddress is { } remoteIp && !System.Net.IPAddress.IsLoopback(remoteIp))
+                return Results.StatusCode(403);
+
             await clipboard.SetTextAsync(payload.Text, ct);
             return Results.Ok(new { status = "ok" });
         });
 
-        // 8. DEVICES LIST
-        app.MapGet("/api/devices", (ConfigService config) =>
+        // 8. DEVICES LIST (localhost only)
+        app.MapGet("/api/devices", (HttpContext http, ConfigService config) =>
         {
+            if (http.Connection.RemoteIpAddress is { } remoteIp && !System.Net.IPAddress.IsLoopback(remoteIp))
+                return Results.StatusCode(403);
+
             var devices = config.Config.TrustedDevices.Select(d => new
             {
                 d.DeviceId,

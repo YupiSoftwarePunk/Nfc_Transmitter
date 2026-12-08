@@ -71,10 +71,9 @@ public sealed class PairingService
             CreatedAt: DateTimeOffset.UtcNow);
 
         _logger.LogInformation(
-            "Pairing initiated. Ip={Ip}, Port={Port}, Token={Token}",
+            "Pairing initiated. Ip={Ip}, Port={Port}",
             ip,
-            serverPort,
-            token);
+            serverPort);
 
         return new PairingQrData(
             Ip: ip,

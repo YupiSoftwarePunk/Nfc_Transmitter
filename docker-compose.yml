@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: openshare-bridge
     ports:
-      - "5000:5000"
+      - "5080:5000"
     volumes:
       - openshare_data:/root/.local/share/OpenShareBridge
     restart: unless-stopped

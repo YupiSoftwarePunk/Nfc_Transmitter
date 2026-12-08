@@ -76,9 +76,21 @@ public static class CertificateService
 
     public static IEnumerable<IPAddress> GetLocalIpAddresses()
     {
-        var host = Dns.GetHostEntry(Dns.GetHostName());
-        return host.AddressList
-            .Where(ip => ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+        try
+        {
+            var host = Dns.GetHostEntry(Dns.GetHostName());
+            return host.AddressList
+                .Where(ip => ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+        }
+        catch
+        {
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(ni => ni.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+                .SelectMany(ni => ni.GetIPProperties().UnicastAddresses)
+                .Select(ua => ua.Address)
+                .Where(ip => ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                .ToList();
+        }
     }
 
     /// <summary>

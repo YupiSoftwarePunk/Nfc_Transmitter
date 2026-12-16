@@ -18,6 +18,11 @@ dotnet run --project server/server.csproj --no-launch-profile
 Скачайте архив под вашу ОС со страницы **Releases** на GitHub, распакуйте и запустите исполняемый файл `OpenShareBridge`.
 
 > Если порт `5000` уже занят другим приложением, измените его в `%LOCALAPPDATA%\OpenShareBridge\config.json` (Windows) или `~/.local/share/OpenShareBridge/config.json` (Linux/macOS).
+>
+> **Если телефон не может подключиться (таймаут `5000ms`):** разрешите входящие подключения в Брандмауэре Windows (PowerShell от имени администратора):
+> ```powershell
+> New-NetFirewallRule -DisplayName "OpenShareBridge" -Direction Inbound -Protocol TCP -LocalPort 5000 -Action Allow
+> ```
 
 ---
 

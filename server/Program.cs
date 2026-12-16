@@ -44,6 +44,10 @@ public class Program
         builder.Services.AddSingleton(configService);
         builder.Services.AddSingleton<IClipboardService>(_ => ClipboardServiceFactory.Create());
         builder.Services.AddSingleton<PairingService>();
+        if (OperatingSystem.IsWindows())
+        {
+            builder.Services.AddHostedService<WindowsTrayService>();
+        }
 
         builder.Logging.ClearProviders();
         builder.Logging.AddConsole();

@@ -47,6 +47,7 @@ import com.example.nfc_transmitter.ui.screens.ActionEditorScreen
 import com.example.nfc_transmitter.ui.screens.HomeScreen
 import com.example.nfc_transmitter.ui.screens.QrScannerScreen
 import com.example.nfc_transmitter.ui.screens.SettingsScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -333,14 +334,51 @@ class MainActivity : ComponentActivity() {
                 aesKeyBase64 = pairing.aesKeyBase64,
                 hmacKeyBase64 = pairing.hmacKeyBase64
             )
-            val res = OpenShareApiClient.sendNfcSync(
+            val directRes = OpenShareApiClient.sendNfcSync(
                 ip = pairing.serverIp,
                 port = pairing.serverPort,
                 deviceId = pairing.deviceId,
                 envelope = envelope
             )
-            res.onSuccess {
+            if (directRes.isSuccess) {
                 lastNfcStatusState.value = "Буфер отправлен (метка $tagUid)"
+                return@launch
+            }
+
+            // Если сохранённый IP недоступен (например, ПК подключился к точке доступа телефона),
+            // ищем сервер в текущей подсети с несколькими попытками.
+            var discoveredIp: String? = null
+            for (attempt in 1..4) {
+                lastNfcStatusState.value = "Поиск ПК в сети / точке доступа (попытка $attempt/4)..."
+                discoveredIp = OpenShareApiClient.discoverServerIp(pairing.serverPort)
+                if (discoveredIp != null) break
+                if (attempt < 4) delay(2500)
+            }
+
+            if (discoveredIp == null) {
+                val errMsg = directRes.exceptionOrNull()?.message ?: "ПК не найден в сети"
+                lastNfcStatusState.value = "Ошибка отправки: $errMsg"
+                return@launch
+            }
+
+            val updatedPairing = pairing.copy(serverIp = discoveredIp)
+            configStore.savePairing(updatedPairing)
+            pairingState.value = updatedPairing
+
+            val freshEnvelope = NfcCryptoHelper.encryptAndSign(
+                tagUid = tagUid,
+                clipboardText = text,
+                aesKeyBase64 = updatedPairing.aesKeyBase64,
+                hmacKeyBase64 = updatedPairing.hmacKeyBase64
+            )
+            val retryRes = OpenShareApiClient.sendNfcSync(
+                ip = updatedPairing.serverIp,
+                port = updatedPairing.serverPort,
+                deviceId = updatedPairing.deviceId,
+                envelope = freshEnvelope
+            )
+            retryRes.onSuccess {
+                lastNfcStatusState.value = "Буфер отправлен на $discoveredIp (метка $tagUid)"
             }.onFailure { err ->
                 lastNfcStatusState.value = "Ошибка отправки: ${err.message}"
             }

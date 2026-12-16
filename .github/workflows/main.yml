@@ -62,7 +62,7 @@ jobs:
             os: ubuntu-latest
             archive: tar.gz
           - target: osx-arm64
-            os: macos-latest
+            os: ubuntu-latest
             archive: tar.gz
 
     runs-on: ${{ matrix.os }}

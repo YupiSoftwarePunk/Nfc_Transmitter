@@ -99,6 +99,8 @@ public sealed class WindowsTrayService : IHostedService, IDisposable
 
             RegisterClassExW(ref wndClass);
 
+            EnableDarkModeMenus();
+
             _hwnd = CreateWindowExW(
                 0, className, "OpenShareBridgeTray",
                 0, 0, 0, 0, 0,
@@ -323,4 +325,23 @@ public sealed class WindowsTrayService : IHostedService, IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("uxtheme.dll", EntryPoint = "#135", SetLastError = true)]
+    private static extern int SetPreferredAppMode(int preferredAppMode);
+
+    [DllImport("uxtheme.dll", EntryPoint = "#136", SetLastError = true)]
+    private static extern void FlushMenuThemes();
+
+    private static void EnableDarkModeMenus()
+    {
+        try
+        {
+            SetPreferredAppMode(1); // AllowDark
+            FlushMenuThemes();
+        }
+        catch
+        {
+            // Ignore on older Windows versions
+        }
+    }
 }

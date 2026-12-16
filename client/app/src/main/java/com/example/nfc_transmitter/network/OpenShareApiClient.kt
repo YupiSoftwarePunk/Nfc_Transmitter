@@ -83,6 +83,31 @@ object OpenShareApiClient {
         }
     }
 
+    suspend fun fetchPcClipboard(
+        ip: String,
+        port: Int,
+        deviceId: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = URL("https://$ip:$port/api/clipboard")
+            val conn = (url.openConnection() as HttpsURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("X-Device-Id", deviceId)
+                sslSocketFactory = localTrustSslContext.socketFactory
+                hostnameVerifier = HostnameVerifier { _, _ -> true }
+            }
+            val code = conn.responseCode
+            val responseText = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                error("HTTP $code: $responseText")
+            }
+            JSONObject(responseText).optString("text", "")
+        }
+    }
+
     suspend fun checkHealth(ip: String, port: Int, timeoutMs: Int = 800): Boolean =
         withContext(Dispatchers.IO) {
             runCatching {

@@ -112,6 +112,9 @@ class MainActivity : ComponentActivity() {
                             onTestSync = {
                                 sendCurrentClipboard(tagUid = "MANUAL_TEST")
                             },
+                            onFetchFromPc = {
+                                fetchClipboardFromPc()
+                            },
                             modifier = Modifier.padding(innerPadding)
                         )
 
@@ -381,6 +384,29 @@ class MainActivity : ComponentActivity() {
                 lastNfcStatusState.value = "Буфер отправлен на $discoveredIp (метка $tagUid)"
             }.onFailure { err ->
                 lastNfcStatusState.value = "Ошибка отправки: ${err.message}"
+            }
+        }
+    }
+
+    private fun fetchClipboardFromPc() {
+        val pairing = pairingState.value ?: return
+        lastNfcStatusState.value = "Получение буфера с ПК..."
+        lifecycleScope.launch {
+            val res = OpenShareApiClient.fetchPcClipboard(
+                ip = pairing.serverIp,
+                port = pairing.serverPort,
+                deviceId = pairing.deviceId
+            )
+            res.onSuccess { text ->
+                if (text.isBlank()) {
+                    lastNfcStatusState.value = "Буфер обмена на ПК пуст"
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("OpenShare PC", text))
+                    lastNfcStatusState.value = "Буфер получен с ПК (${text.length} симв.)"
+                }
+            }.onFailure { err ->
+                lastNfcStatusState.value = "Ошибка получения буфера: ${err.message}"
             }
         }
     }

@@ -22,6 +22,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ fun HomeScreen(
     lastNfcStatus: String,
     onOpenQrScanner: () -> Unit,
     onTestSync: () -> Unit,
+    onFetchFromPc: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -143,6 +145,16 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.size(8.dp))
                 Text("Отправить буфер обмена сейчас")
+            }
+
+            OutlinedButton(
+                onClick = onFetchFromPc,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Получить буфер с ПК")
             }
         }
     }

@@ -328,13 +328,17 @@ public class Program
             }
         });
 
-        // 6. CLIPBOARD GET (localhost only)
+        // 6. CLIPBOARD GET (localhost or paired device)
         app.MapGet("/api/clipboard", async (
             HttpContext http,
+            [FromHeader(Name = "X-Device-Id")] string? deviceId,
+            PairingService pairing,
             IClipboardService clipboard,
             CancellationToken ct) =>
         {
-            if (http.Connection.RemoteIpAddress is { } remoteIp && !System.Net.IPAddress.IsLoopback(remoteIp))
+            bool isLocal = http.Connection.RemoteIpAddress is { } remoteIp && System.Net.IPAddress.IsLoopback(remoteIp);
+            bool isPairedDevice = !string.IsNullOrWhiteSpace(deviceId) && pairing.GetCryptoForDevice(deviceId) is not null;
+            if (!isLocal && !isPairedDevice)
                 return Results.StatusCode(403);
 
             try

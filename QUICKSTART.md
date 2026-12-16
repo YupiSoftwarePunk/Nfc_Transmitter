@@ -4,14 +4,17 @@
 
 Убедитесь, что ПК и смартфон находятся в **одной локальной Wi-Fi сети**.
 
-### Вариант А: Из исходников (.NET 9)
+### Вариант А: Быстрый запуск на Windows (батник)
+Запустите [start-server.bat](./start-server.bat) из корня проекта — он сам поднимет сервер и откроет страницу с QR-кодом.
+
+### Вариант Б: Из исходников (.NET 9)
 В корне репозитория выполните:
 ```powershell
 dotnet run --project server/server.csproj --no-launch-profile
 ```
 Сервер запустится на `https://<IP_ПК>:5000` (точный локальный IP будет выведен в консоль).
 
-### Вариант Б: Готовый бинарник из GitHub Releases
+### Вариант В: Готовый бинарник из GitHub Releases
 Скачайте архив под вашу ОС со страницы **Releases** на GitHub, распакуйте и запустите исполняемый файл `OpenShareBridge`.
 
 > Если порт `5000` уже занят другим приложением, измените его в `%LOCALAPPDATA%\OpenShareBridge\config.json` (Windows) или `~/.local/share/OpenShareBridge/config.json` (Linux/macOS).
